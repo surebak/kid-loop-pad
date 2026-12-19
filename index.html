@@ -3,8 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFF9F0" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="소리 타일" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <title>소리 타일 플레이어</title>
   <style>
     :root {
@@ -376,6 +382,8 @@
         </div>
 
         <button class="btn" id="editModeBtn">✏️ 편집</button>
+        <button class="btn" id="fullscreenBtn" title="전체화면 전환">⛶ 전체화면</button>
+        <button class="btn active-blue" id="installBtn" style="display: none;" title="홈 화면에 앱 설치">📲 앱 설치</button>
         <button class="btn stop-all" id="stopAllBtn">⏹️ 모두 멈춤</button>
       </div>
     </header>
@@ -433,6 +441,8 @@
     const gridEl = document.getElementById('grid');
     const recModeBtn = document.getElementById('recModeBtn');
     const editModeBtn = document.getElementById('editModeBtn');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    const installBtn = document.getElementById('installBtn');
     const stopAllBtn = document.getElementById('stopAllBtn');
     const toastEl = document.getElementById('toast');
 
@@ -799,6 +809,74 @@
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
+
+    // Fullscreen toggle (for browser tab usage before installing as PWA)
+    const isStandalone = window.matchMedia('(display-mode: fullscreen)').matches
+      || window.matchMedia('(display-mode: standalone)').matches
+      || window.navigator.standalone === true;
+    const canFullscreen = Boolean(
+      document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
+    );
+
+    if (isStandalone || !canFullscreen) {
+      fullscreenBtn.style.display = 'none';
+    } else {
+      const updateFsBtn = () => {
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        fullscreenBtn.textContent = fsEl ? '🗗 창 모드' : '⛶ 전체화면';
+      };
+
+      fullscreenBtn.addEventListener('click', async () => {
+        try {
+          const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+          if (!fsEl) {
+            const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+            await req.call(document.documentElement);
+          } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            await exit.call(document);
+          }
+        } catch (err) {
+          console.error('Fullscreen error:', err);
+          showToast('브라우저 메뉴에서 "홈 화면에 추가"를 눌러 전체화면으로 실행해 보세요!');
+        }
+      });
+
+      document.addEventListener('fullscreenchange', updateFsBtn);
+      document.addEventListener('webkitfullscreenchange', updateFsBtn);
+    }
+
+    // PWA Install Prompt (Android Chrome / Edge)
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      installBtn.style.display = 'inline-flex';
+    });
+
+    installBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        installBtn.style.display = 'none';
+        showToast('📲 앱이 설치되었어요! 홈 화면에서 실행해 보세요.');
+      }
+      deferredInstallPrompt = null;
+    });
+
+    window.addEventListener('appinstalled', () => {
+      installBtn.style.display = 'none';
+    });
+
+    // Register Service Worker for PWA installability & offline cache
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('SW registration failed:', err);
+        });
+      });
+    }
   </script>
 </body>
 </html>
