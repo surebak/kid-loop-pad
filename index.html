@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>소리 타일 플레이어</title>
+  <style>
+    :root {
+      --bg: #FFF9F0;
+      --header-bg: #FFFFFF;
+      --text: #2D3142;
+      --muted: #7C8296;
+      --danger: #FF4757;
+      --loop-active: #10B981;
+      --edit-active: #F59E0B;
+      --radius: 24px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+      touch-action: none;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      gap: 12px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--header-bg);
+      padding: 10px 14px;
+      border-radius: 20px;
+      box-shadow: 0 4px 16px rgba(45, 49, 66, 0.08);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #F1F3F8;
+      color: var(--text);
+      transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08);
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .btn.active-blue {
+      background: #3B82F6;
+      color: #fff;
+    }
+
+    .btn.active-amber {
+      background: var(--edit-active);
+      color: #fff;
+    }
+
+    .btn.stop-all {
+      background: var(--danger);
+      color: #fff;
+      padding: 10px 18px;
+      font-size: 1rem;
+      box-shadow: 0 4px 12px rgba(255, 71, 87, 0.35);
+    }
+
+    .voice-group {
+      display: inline-flex;
+      background: #F1F3F8;
+      border-radius: 14px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .voice-btn {
+      border: none;
+      background: transparent;
+      border-radius: 11px;
+      padding: 7px 11px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .voice-btn.active {
+      background: #FFFFFF;
+      color: var(--text);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    /* 4x3 Tile Grid (Landscape) / 3x4 (Portrait) */
+    .grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 14px;
+      min-height: 0;
+    }
+
+    @media (orientation: portrait) {
+      .grid {
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(4, 1fr);
+        gap: 12px;
+      }
+    }
+
+    /* Individual Tile */
+    .tile {
+      position: relative;
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease, filter 0.15s ease;
+      background: var(--tile-empty-bg);
+      border: 4px dashed var(--tile-border);
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.06);
+      touch-action: none;
+    }
+
+    .tile.has-audio {
+      background: var(--tile-bg);
+      border: 4px solid var(--tile-border);
+      box-shadow: 0 8px 0 var(--tile-shadow), 0 12px 24px rgba(0, 0, 0, 0.08);
+    }
+
+    .tile.pressed {
+      transform: scale(0.95) translateY(3px);
+    }
+
+    /* Recording State */
+    .tile.recording {
+      background: #FFE5E8 !important;
+      border: 5px solid var(--danger) !important;
+      box-shadow: 0 0 0 6px rgba(255, 71, 87, 0.25), 0 10px 24px rgba(255, 71, 87, 0.3) !important;
+      animation: recPulse 0.9s infinite ease-in-out;
+    }
+
+    @keyframes recPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+
+    /* Playing / Dancing State */
+    .tile.playing {
+      animation: tileDance 0.45s infinite alternate cubic-bezier(0.34, 1.56, 0.64, 1);
+      box-shadow: 0 0 0 6px var(--tile-glow), 0 12px 28px rgba(0, 0, 0, 0.16);
+    }
+
+    @keyframes tileDance {
+      0% { transform: scale(1.02) rotate(-1.6deg); }
+      100% { transform: scale(1.05) rotate(1.6deg); }
+    }
+
+    /* Loop Progress Ring Overlay */
+    .loop-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: calc(var(--radius) - 4px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      background: conic-gradient(rgba(255, 255, 255, 0.65) calc(var(--progress, 0) * 360deg), transparent 0deg);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
+    }
+
+    .tile.loop-playing .loop-ring {
+      opacity: 1;
+    }
+
+    /* Voice level ripple during recording */
+    .level-blob {
+      position: absolute;
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      background: rgba(255, 71, 87, 0.22);
+      transform: scale(0);
+      pointer-events: none;
+      transition: transform 0.06s linear;
+    }
+
+    .tile-emoji {
+      font-size: clamp(2.6rem, 6.2vmin, 4.4rem);
+      line-height: 1;
+      z-index: 2;
+      transition: transform 0.15s ease, opacity 0.2s ease;
+      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.12));
+    }
+
+    .tile:not(.has-audio):not(.recording) .tile-emoji {
+      opacity: 0.45;
+      filter: grayscale(0.25);
+    }
+
+    .tile.playing .tile-emoji {
+      animation: emojiBounce 0.35s infinite alternate ease-in-out;
+    }
+
+    @keyframes emojiBounce {
+      0% { transform: translateY(0) scale(1); }
+      100% { transform: translateY(-8px) scale(1.12); }
+    }
+
+    .tile-status {
+      margin-top: 8px;
+      font-size: clamp(0.8rem, 1.8vmin, 1rem);
+      font-weight: 800;
+      z-index: 2;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--text);
+    }
+
+    .tile.recording .tile-status {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    /* Corner Controls on Tile */
+    .corner-btn {
+      position: absolute;
+      top: 10px;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      z-index: 5;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .corner-btn:active {
+      transform: scale(0.9);
+    }
+
+    .loop-btn {
+      right: 10px;
+      display: none;
+    }
+
+    .tile.has-audio .loop-btn {
+      display: flex;
+    }
+
+    .loop-btn.on {
+      background: var(--loop-active);
+      color: #fff;
+      border-color: #fff;
+    }
+
+    .delete-btn {
+      left: 10px;
+      display: none;
+      background: #FFF1F2;
+      color: var(--danger);
+    }
+
+    .app.edit-mode .tile.has-audio .delete-btn {
+      display: flex;
+    }
+
+    .app.edit-mode .tile.has-audio {
+      animation: editWiggle 0.35s infinite alternate ease-in-out;
+    }
+
+    @keyframes editWiggle {
+      0% { transform: rotate(-0.8deg); }
+      100% { transform: rotate(0.8deg); }
+    }
+
+    /* Toast / Banner */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(45, 49, 66, 0.92);
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 100;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">🎵 소리 타일</div>
+      <div class="controls">
+        <button class="btn active-blue" id="recModeBtn" title="녹음 방식 전환">
+          👆 터치 녹음
+        </button>
+
+        <div class="voice-group" role="group" aria-label="목소리 효과">
+          <button class="voice-btn active" data-rate="1.0">🎤 원래</button>
+          <button class="voice-btn" data-rate="1.45">🐿️ 다람쥐</button>
+          <button class="voice-btn" data-rate="0.72">🦖 거인</button>
+        </div>
+
+        <button class="btn" id="editModeBtn">✏️ 편집</button>
+        <button class="btn stop-all" id="stopAllBtn">⏹️ 모두 멈춤</button>
+      </div>
+    </header>
+
+    <main class="grid" id="grid"></main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // 12 Kid-friendly Tiles (4x3)
+    const TILES_CONFIG = [
+      { emoji: '🦁', name: '사자',   bg: '#FFD166', empty: '#FFF7E0', border: '#F4A261', shadow: '#E09145', glow: 'rgba(255, 209, 102, 0.65)' },
+      { emoji: '🐱', name: '고양이', bg: '#FF9EAA', empty: '#FFF0F3', border: '#FF6B81', shadow: '#E05268', glow: 'rgba(255, 158, 170, 0.65)' },
+      { emoji: '🐸', name: '개구리', bg: '#8CE99A', empty: '#EBFBEE', border: '#40C057', shadow: '#2F9E44', glow: 'rgba(140, 233, 154, 0.65)' },
+      { emoji: '🐳', name: '고래',   bg: '#74C0FC', empty: '#E7F5FF', border: '#339AF0', shadow: '#1C7ED6', glow: 'rgba(116, 192, 252, 0.65)' },
+      { emoji: '🥁', name: '드럼',   bg: '#FFA94D', empty: '#FFF4E6', border: '#FD7E14', shadow: '#D9480F', glow: 'rgba(255, 169, 77, 0.65)' },
+      { emoji: '🎸', name: '기타',   bg: '#DA77F2', empty: '#F8F0FC', border: '#BE4BDB', shadow: '#9C36B5', glow: 'rgba(218, 119, 242, 0.65)' },
+      { emoji: '🚀', name: '로켓',   bg: '#66D9E8', empty: '#E3FAFC', border: '#15AABF', shadow: '#0C8599', glow: 'rgba(102, 217, 232, 0.65)' },
+      { emoji: '🦖', name: '공룡',   bg: '#A9E34B', empty: '#F4FCE3', border: '#74B816', shadow: '#5C940D', glow: 'rgba(169, 227, 75, 0.65)' },
+      { emoji: '🐥', name: '병아리', bg: '#FFE066', empty: '#FFF9DB', border: '#FAB005', shadow: '#E67700', glow: 'rgba(255, 224, 102, 0.65)' },
+      { emoji: '🎺', name: '나팔',   bg: '#FF8787', empty: '#FFF5F5', border: '#FA5252', shadow: '#E03131', glow: 'rgba(255, 135, 135, 0.65)' },
+      { emoji: '🤖', name: '로봇',   bg: '#91A7FF', empty: '#EDF2FF', border: '#5C7CFA', shadow: '#3B5BDB', glow: 'rgba(145, 167, 255, 0.65)' },
+      { emoji: '🌈', name: '무지개', bg: '#F783AC', empty: '#FFF0F6', border: '#E64980', shadow: '#C2255C', glow: 'rgba(247, 131, 172, 0.65)' },
+    ];
+
+    const state = {
+      audioCtx: null,
+      micStream: null,
+      analyser: null,
+      recMode: 'tap', // 'tap' (터치 시작/종료) or 'hold' (꾹 눌러 녹음)
+      editMode: false,
+      playbackRate: 1.0,
+      recordingTileIndex: null,
+      mediaRecorder: null,
+      recordedChunks: [],
+      recordStartTime: 0,
+      tiles: TILES_CONFIG.map((cfg, idx) => ({
+        index: idx,
+        ...cfg,
+        buffer: null,
+        loopEnabled: false,
+        activeSources: new Set(),
+        loopSource: null,
+        loopStartCtxTime: 0,
+        el: null,
+        statusEl: null,
+        loopBtnEl: null,
+        ringEl: null,
+        blobEl: null,
+      }))
+    };
+
+    const appEl = document.getElementById('app');
+    const gridEl = document.getElementById('grid');
+    const recModeBtn = document.getElementById('recModeBtn');
+    const editModeBtn = document.getElementById('editModeBtn');
+    const stopAllBtn = document.getElementById('stopAllBtn');
+    const toastEl = document.getElementById('toast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+
+    function ensureAudioCtx() {
+      if (!state.audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioContextClass();
+      }
+      if (state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume();
+      }
+      return state.audioCtx;
+    }
+
+    async function ensureMic() {
+      if (state.micStream && state.micStream.active) {
+        return state.micStream;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('⚠️ HTTPS 주소로 접속해야 마이크를 쓸 수 있어요!');
+        throw new Error('No mediaDevices');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      state.micStream = stream;
+
+      const ctx = ensureAudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      state.analyser = analyser;
+      return stream;
+    }
+
+    function pickMimeType() {
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/mp4',
+        'audio/webm',
+        'audio/ogg;codecs=opus'
+      ];
+      if (typeof MediaRecorder === 'undefined') return '';
+      for (const type of candidates) {
+        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(type)) {
+          return type;
+        }
+      }
+      return '';
+    }
+
+    async function startRecording(tile) {
+      // Stop any existing recording first
+      if (state.recordingTileIndex !== null) {
+        stopRecording();
+      }
+
+      // Stop playback on this tile
+      stopTilePlayback(tile);
+
+      try {
+        ensureAudioCtx();
+        const stream = await ensureMic();
+        const mimeType = pickMimeType();
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+        state.recordedChunks = [];
+        state.mediaRecorder = recorder;
+        state.recordingTileIndex = tile.index;
+        state.recordStartTime = performance.now();
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            state.recordedChunks.push(e.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          const durationMs = performance.now() - state.recordStartTime;
+          tile.el.classList.remove('recording');
+          tile.blobEl.style.transform = 'scale(0)';
+
+          if (state.recordingTileIndex === tile.index) {
+            state.recordingTileIndex = null;
+          }
+
+          if (durationMs < 180 || state.recordedChunks.length === 0) {
+            updateTileUI(tile);
+            showToast('조금 더 길게 말해 주세요! 🎤');
+            return;
+          }
+
+          try {
+            const blob = new Blob(state.recordedChunks, { type: recorder.mimeType || 'audio/webm' });
+            const arrayBuf = await blob.arrayBuffer();
+            const ctx = ensureAudioCtx();
+            const audioBuffer = await ctx.decodeAudioData(arrayBuf);
+            tile.buffer = audioBuffer;
+            updateTileUI(tile);
+            // Play a quick confirmation or let them tap
+            playTile(tile);
+          } catch (err) {
+            console.error('Decode error:', err);
+            showToast('녹음 저장에 실패했어요. 다시 해볼까요?');
+            updateTileUI(tile);
+          }
+        };
+
+        tile.el.classList.add('recording');
+        tile.statusEl.textContent = state.recMode === 'tap' ? '🔴 녹음 중 (다시 터치)' : '🔴 녹음 중 (떼면 끝)';
+        recorder.start();
+      } catch (err) {
+        console.error('Mic error:', err);
+        showToast('마이크 권한을 허용해 주세요! 🎤');
+      }
+    }
+
+    function stopRecording() {
+      if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+        state.mediaRecorder.stop();
+      }
+    }
+
+    function stopTilePlayback(tile) {
+      if (tile.loopSource) {
+        try { tile.loopSource.stop(); } catch (_) {}
+        tile.loopSource = null;
+      }
+      for (const src of tile.activeSources) {
+        try { src.stop(); } catch (_) {}
+      }
+      tile.activeSources.clear();
+      tile.el.classList.remove('playing', 'loop-playing');
+      tile.ringEl.style.setProperty('--progress', '0');
+    }
+
+    function playTile(tile) {
+      if (!tile.buffer) return;
+      const ctx = ensureAudioCtx();
+
+      if (tile.loopEnabled) {
+        // Toggle loop playback
+        if (tile.loopSource) {
+          stopTilePlayback(tile);
+          return;
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = tile.buffer;
+        source.loop = true;
+        source.playbackRate.value = state.playbackRate;
+        source.connect(ctx.destination);
+        source.start(0);
+
+        tile.loopSource = source;
+        tile.loopStartCtxTime = ctx.currentTime;
+        tile.el.classList.add('playing', 'loop-playing');
+
+        source.onended = () => {
+          if (tile.loopSource === source) {
+            tile.loopSource = null;
+            tile.el.classList.remove('playing', 'loop-playing');
+            tile.ringEl.style.setProperty('--progress', '0');
+          }
+        };
+      } else {
+        // One-shot polyphonic playback (can overlap & multi-touch!)
+        const source = ctx.createBufferSource();
+        source.buffer = tile.buffer;
+        source.playbackRate.value = state.playbackRate;
+        source.connect(ctx.destination);
+        source.start(0);
+
+        tile.activeSources.add(source);
+        tile.el.classList.add('playing');
+
+        source.onended = () => {
+          tile.activeSources.delete(source);
+          if (tile.activeSources.size === 0 && !tile.loopSource) {
+            tile.el.classList.remove('playing');
+          }
+        };
+      }
+    }
+
+    function updateTileUI(tile) {
+      if (tile.buffer) {
+        tile.el.classList.add('has-audio');
+        const sec = tile.buffer.duration.toFixed(1);
+        tile.statusEl.textContent = tile.loopEnabled ? `🔁 반복 (${sec}초)` : `▶ ${sec}초`;
+      } else {
+        tile.el.classList.remove('has-audio', 'playing', 'loop-playing');
+        tile.loopEnabled = false;
+        tile.loopBtnEl.classList.remove('on');
+        tile.statusEl.textContent = state.recMode === 'tap' ? '🎤 눌러서 녹음' : '🎤 꾹 눌러 녹음';
+      }
+      tile.loopBtnEl.classList.toggle('on', tile.loopEnabled);
+    }
+
+    // Build 4x3 Grid
+    state.tiles.forEach((tile) => {
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.style.setProperty('--tile-bg', tile.bg);
+      el.style.setProperty('--tile-empty-bg', tile.empty);
+      el.style.setProperty('--tile-border', tile.border);
+      el.style.setProperty('--tile-shadow', tile.shadow);
+      el.style.setProperty('--tile-glow', tile.glow);
+
+      el.innerHTML = `
+        <div class="loop-ring"></div>
+        <div class="level-blob"></div>
+        <button class="corner-btn delete-btn" aria-label="삭제">🗑️</button>
+        <button class="corner-btn loop-btn" aria-label="반복">🔁</button>
+        <div class="tile-emoji">${tile.emoji}</div>
+        <div class="tile-status"></div>
+      `;
+
+      tile.el = el;
+      tile.statusEl = el.querySelector('.tile-status');
+      tile.loopBtnEl = el.querySelector('.loop-btn');
+      tile.ringEl = el.querySelector('.loop-ring');
+      tile.blobEl = el.querySelector('.level-blob');
+      const deleteBtnEl = el.querySelector('.delete-btn');
+
+      // Loop toggle button
+      tile.loopBtnEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (!tile.buffer) return;
+        tile.loopEnabled = !tile.loopEnabled;
+        if (!tile.loopEnabled && tile.loopSource) {
+          stopTilePlayback(tile);
+        }
+        updateTileUI(tile);
+        showToast(tile.loopEnabled ? `${tile.emoji} 반복 켜짐!` : `${tile.emoji} 한 번 재생`);
+      });
+
+      // Delete button (visible in edit mode)
+      deleteBtnEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        stopTilePlayback(tile);
+        tile.buffer = null;
+        tile.loopEnabled = false;
+        updateTileUI(tile);
+        showToast(`${tile.emoji} 소리를 지웠어요`);
+      });
+
+      // Main tile multi-touch interaction
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        el.classList.add('pressed');
+
+        // If this tile is currently recording in tap mode -> stop recording
+        if (state.recordingTileIndex === tile.index) {
+          stopRecording();
+          return;
+        }
+
+        // If empty OR in edit mode -> start recording
+        if (!tile.buffer || state.editMode) {
+          if (state.recMode === 'hold') {
+            el.setPointerCapture(e.pointerId);
+          }
+          startRecording(tile);
+          return;
+        }
+
+        // Otherwise -> play sound (multi-touch!)
+        playTile(tile);
+      });
+
+      const handleRelease = () => {
+        el.classList.remove('pressed');
+        if (state.recMode === 'hold' && state.recordingTileIndex === tile.index) {
+          stopRecording();
+        }
+      };
+
+      el.addEventListener('pointerup', handleRelease);
+      el.addEventListener('pointercancel', handleRelease);
+
+      updateTileUI(tile);
+      gridEl.appendChild(el);
+    });
+
+    // Top bar buttons
+    recModeBtn.addEventListener('click', () => {
+      if (state.recordingTileIndex !== null) stopRecording();
+      state.recMode = state.recMode === 'tap' ? 'hold' : 'tap';
+      recModeBtn.textContent = state.recMode === 'tap' ? '👆 터치 녹음' : '👇 꾹 눌러 녹음';
+      state.tiles.forEach(updateTileUI);
+      showToast(state.recMode === 'tap' ? '한 번 눌러 시작, 다시 눌러 끝!' : '꾹 누르고 말하다가 손을 떼세요!');
+    });
+
+    editModeBtn.addEventListener('click', () => {
+      state.editMode = !state.editMode;
+      appEl.classList.toggle('edit-mode', state.editMode);
+      editModeBtn.classList.toggle('active-amber', state.editMode);
+      editModeBtn.textContent = state.editMode ? '✅ 편집 완료' : '✏️ 편집';
+      showToast(state.editMode ? '편집 모드: 타일을 눌러 다시 녹음하거나 🗑️ 삭제하세요' : '놀이 모드: 타일을 눌러 연주하세요!');
+    });
+
+    stopAllBtn.addEventListener('click', () => {
+      if (state.recordingTileIndex !== null) stopRecording();
+      state.tiles.forEach(stopTilePlayback);
+      showToast('⏹️ 모든 소리를 멈췄어요');
+    });
+
+    // Voice pitch effect selector
+    document.querySelectorAll('.voice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.voice-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.playbackRate = parseFloat(btn.dataset.rate);
+
+        // Update live playing loops immediately!
+        state.tiles.forEach((tile) => {
+          if (tile.loopSource) {
+            tile.loopSource.playbackRate.value = state.playbackRate;
+          }
+        });
+      });
+    });
+
+    // Animation loop for live recording level & loop progress rings
+    const freqData = new Uint8Array(128);
+    function tick() {
+      // Live voice meter while recording
+      if (state.recordingTileIndex !== null && state.analyser) {
+        const tile = state.tiles[state.recordingTileIndex];
+        state.analyser.getByteFrequencyData(freqData);
+        let sum = 0;
+        for (let i = 0; i < freqData.length; i++) sum += freqData[i];
+        const avg = sum / freqData.length;
+        const scale = Math.min(2.8, 0.5 + (avg / 45));
+        tile.blobEl.style.transform = `scale(${scale.toFixed(2)})`;
+      }
+
+      // Loop progress rings
+      if (state.audioCtx) {
+        const now = state.audioCtx.currentTime;
+        for (const tile of state.tiles) {
+          if (tile.loopSource && tile.buffer) {
+            const effectiveDuration = tile.buffer.duration / state.playbackRate;
+            const elapsed = (now - tile.loopStartCtxTime) % effectiveDuration;
+            const progress = Math.max(0, Math.min(1, elapsed / effectiveDuration));
+            tile.ringEl.style.setProperty('--progress', progress.toFixed(3));
+          }
+        }
+      }
+
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
